@@ -1,35 +1,69 @@
 import fs from "fs-extra";
 import path from "path";
-import sharp from "sharp";
+import sharp, { Sharp } from "sharp";
+import { glob } from "glob";
 
 const INPUT_DIR: string = path.resolve("input");
 const OUTPUT_DIR: string = path.resolve("output");
+
+// Font-Awesome
+// const OUTPUT_WIDTH: number = 144;
+// const OUTPUT_HEIGHT: number = 116;
+// const ICON_MAX_WIDTH: number = 100;
+// const ICON_MAX_HEIGHT: number = 56;
+
+// const ICON_COLOR: string = 'black';
+// const ICON_ALIGNMENT: string = 'top';
+// const ICON_ALIGNMENT_PADDING: number = 10;
+// const TRIM_ICON: boolean = false;
+
+// Custom
 const OUTPUT_WIDTH: number = 144;
 const OUTPUT_HEIGHT: number = 116;
+const ICON_MAX_WIDTH: number = 100;
+const ICON_MAX_HEIGHT: number = 46;
 
 const ICON_COLOR: string = 'white';
-const ICON_SIZE: number = 56;
 const ICON_ALIGNMENT: string = 'top';
-const ICON_ALIGNMENT_PADDING: number = 20;
-
-const TOP_PADDING =
-  ICON_ALIGNMENT === 'top' ? ICON_ALIGNMENT_PADDING :
-  ICON_ALIGNMENT === 'bottom' ? OUTPUT_HEIGHT - ICON_SIZE - ICON_ALIGNMENT_PADDING :
-  Math.floor((OUTPUT_HEIGHT - ICON_SIZE) / 2);
-const BOTTOM_PADDING =
-  ICON_ALIGNMENT === 'bottom' ? ICON_ALIGNMENT_PADDING :
-  ICON_ALIGNMENT === 'top' ? OUTPUT_HEIGHT - ICON_SIZE - ICON_ALIGNMENT_PADDING :
-  Math.floor((OUTPUT_HEIGHT - ICON_SIZE) / 2);
-const LR_PADDING = 
-  Math.floor((OUTPUT_WIDTH - ICON_SIZE) / 2);
+const ICON_ALIGNMENT_PADDING: number = 10;
+const TRIM_ICON: boolean = true;
 
 async function processSVG(inPath: string, outPath: string) {
   let svg: string = await fs.readFile(inPath, "utf-8");
+
+  // Change fill color
   svg = svg.replace(/fill="[^"]*"/g, `fill="${ICON_COLOR}"`);
 
-  await sharp(Buffer.from(svg))
-    .resize(ICON_SIZE, ICON_SIZE, { fit: "inside", withoutEnlargement: true })
-    .extend({
+  // Resize to fit within specified constraints
+  let resized: Sharp = await sharp(Buffer.from(svg));
+
+  if (TRIM_ICON) {
+    resized = resized.trim();
+  }
+  
+  resized = resized.resize(ICON_MAX_WIDTH, ICON_MAX_HEIGHT, { fit: "inside" });
+  
+  const { width, height } = await sharp(await resized.toBuffer()).metadata();
+  const verticalSpace = OUTPUT_HEIGHT - height;
+  const horizontalSpace = OUTPUT_WIDTH - width;
+  const distributedVerticalSpace = Math.floor(verticalSpace / 2);
+  const distributedHorizontalSpace = Math.floor(horizontalSpace / 2);
+
+  const TOP_PADDING =
+    ICON_ALIGNMENT === 'top' ? distributedVerticalSpace - ICON_ALIGNMENT_PADDING :
+    ICON_ALIGNMENT === 'bottom' ? distributedVerticalSpace + ICON_ALIGNMENT_PADDING :
+    distributedVerticalSpace;
+
+  const BOTTOM_PADDING =
+    ICON_ALIGNMENT === 'top' ? distributedVerticalSpace + ICON_ALIGNMENT_PADDING :
+    ICON_ALIGNMENT === 'bottom' ? distributedVerticalSpace - ICON_ALIGNMENT_PADDING :
+    distributedVerticalSpace;
+
+  const LR_PADDING = distributedHorizontalSpace;
+
+  // Add padding and save as PNG
+  await resized.extend(
+    {
       top: TOP_PADDING,
       bottom: BOTTOM_PADDING,
       left: LR_PADDING,
@@ -44,7 +78,7 @@ async function main() {
   await fs.ensureDir(INPUT_DIR);
   await fs.emptyDir(OUTPUT_DIR);
 
-  const svgs = (await fs.readdir(INPUT_DIR)).filter((f) => f.endsWith(".svg")).map((f) => path.join(INPUT_DIR, f));
+  const svgs = await glob('**/*.svg', { cwd: INPUT_DIR, absolute: true });
   for (const svg of svgs) {
     const name = path.basename(svg, ".svg");
     const outPath = path.join(OUTPUT_DIR, `${name}.png`);
